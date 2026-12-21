@@ -4,7 +4,7 @@
 
 This repository provides the data and code required to reproduce the analyses presented in:
 
-**Moyano Di Carlo, Julián. Superimpositions as Ritual Interventions in Nordic Bronze Age Rock Art: A Monte Carlo Approach.** Manuscript in review.
+**Moyano Di Carlo, Julián *et al.*. Superimpositions as Ritual Interventions in Nordic Bronze Age Rock Art: A Monte Carlo Approach.** Manuscript in review in the Journal of Archaeological Science.
 
 ## Repository structure
 
@@ -38,8 +38,9 @@ If you use the data or code contained in this repository, please cite the archiv
 
 Citation metadata are also provided in `CITATION.cff`.
 
-**Author:** Julián Moyano Di Carlo  
+**Corresponding Author:** Julián Moyano Di Carlo  
 **ORCID:** https://orcid.org/0000-0003-1524-9514
+
 
 ## License
 
