@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: "If you use these data and code, please cite this repository."
+title: "Superimpositions as Ritual Interventions in Nordic Bronze Age Rock Art: A Monte Carlo Approach - Supplementary information"
+version: 1.0.0
+license: CC-BY-4.0
+
+authors:
+  - family-names: "Moyano Di Carlo"
+    given-names: "Julián"
+    orcid: "https://orcid.org/0000-0003-1524-9514"
+
+  - family-names: "Liebl"
+    given-names: "Carina"
+    orcid: "https://orcid.org/0009-0009-3779-2156"
+
+  - family-names: "Green"
+    given-names: "Ashely"
+    orcid: "https://orcid.org/0009-0005-4625-801X"
+
+  - family-names: "Potter"
+    given-names: "Rich"
+    orcid: "https://orcid.org/0000-0002-3966-5080"
+
+  - family-names: "Peternell"
+    given-names: "Mark"
+    orcid: "https://orcid.org/0000-0002-9855-7514"
+
+  - family-names: "Horn"
+    given-names: "Christian"
+    orcid: "https://orcid.org/0000-0001-8042-3748"
+
+  - family-names: "Ling"
+    given-names: "Johan"
+    orcid: "https://orcid.org/0000-0002-9355-4699"
+
+abstract: "This repository provides data and code to reproduce the analyses presented in the manuscript 'Superimpositions as Ritual Interventions in Nordic Bronze Age Rock Art: A Monte Carlo Approach'."

@@ -1,0 +1,1198 @@
+---
+title: "Superimpositions as ritual interventions in Nordic Bronze Age rock art: A Monte Carlo approach"
+subtitle: "Code to reproduce the results" 
+author:   
+  - name: Julián Moyano Di Carlo
+    orcid: 0000-0003-1524-9514
+    email: jmoyanodicarlo@gmail.com
+    url: https://www.researchgate.net/profile/Julian-Moyano-Di-Carlo?ev=hdr_xprf
+    corresponding: TRUE
+    affiliation: 
+      - name: Department of Historical Studies (GU)
+        url: https://www.gu.se/en/historical-studies
+  - name: Carina Liebl
+    orcid: 0009-0009-3779-2156
+    affiliation: 
+      - name: Department of Earth Science (GU)
+        url: https://www.gu.se/en/earth-sciences
+  - name: Ashely Green
+    orcid: 0009-0005-4625-801X
+    affiliation: 
+      - name: Department of Historical Studies (GU)
+        url: https://www.gu.se/en/historical-studies
+  - name: Rich Potter
+    orcid: 0000-0002-3966-5080
+    affiliation: 
+      - name: Department of Historical Studies (GU)
+        url: https://www.gu.se/en/historical-studies
+  - name: Mark Peternell
+    orcid: 0000-0002-9855-7514
+    affiliation: 
+      - name: Department of Earth Science (GU)
+        url: https://www.gu.se/en/earth-sciences
+  - name: Christian Horn
+    orcid: 0000-0001-8042-3748
+    affiliation: 
+      - name: Department of Historical Studies (GU)
+        url: https://www.gu.se/en/historical-studies  
+  - name: Johan Ling
+    orcid: 0000-0002-9355-4699
+    affiliation: 
+      - name: Department of Historical Studies (GU)
+        url: https://www.gu.se/en/historical-studies
+date: "`r format(Sys.Date())`"
+license: "CC BY"
+funding: "'Tracing carvers on the rocks' (DIGARV 2020-03817) and 'Maritime Congregations, Rituals, and the Evolution of Rock Art Styles in the Nordic Bronze Age (MARE)' (VR 2026-01741)"
+format: 
+    html:
+        link-external-newwindow: true
+        embed-resources: true
+toc: true
+title-block-banner: true
+lightbox: true
+theme: flaty
+---
+
+::: callout-note
+This notebook was executed with R v`r getRversion()`
+:::
+
+# Introduction
+
+This document provides the supplementary information accompanying the paper "Superimpositions as ritual interventions in Nordic Bronze Age rock art: a Monte Carlo approach". All data required to reproduce the main analyses are available in the Zenodo repository that includes this Markdown document.
+
+::: callout-important
+To view the graphic documentation for the panels analyzed, please visit <https://shfa.dh.gu.se> or <https://hallristning.se/> using the corresponding RAÄ number or "Lämningsnummer".
+:::
+
+For more information on the research questions and the interpretation of the results, please read the paper.
+
+# Directories and libraries
+
+The following code loads and installs, if necessary, all packages used in the script on the date they were used to ensure reproducibility.
+
+- `here` and `groundhog` are used for reproducibility.
+
+::: callout-tip
+The package `groundhog` must be installed before executing the notebook. The function `groundhog.library` must be executed twice: one time to install packages, and another time to load them. To load the packages on the current date run `lapply(pkgs, library, character.only=TRUE)` instead.
+:::
+
+- `readr` is used to read .csv files.
+
+- `sf` and `spatstat` are used for importing, manipulating, and analyzing polygons.
+
+- `terra` and `tidyterra` are used to import and plot rasters.
+
+- `dplyr`, `forcats`, `glue`, `magrittr`, and `tidyr` are used for data cleaning and exploratory data analysis.
+
+- `ggplot2`, `ggpubr`, `ggspatial`, `grid`, `gridExtra`, `scales`, and `stars` are used for plotting.
+
+- `purrr` and `furrr` are used for functional programming and parallel processing.
+
+- `gt` is used to create tables.
+
+- `knitr` and `rmarkdown` are used to produce the notebook.
+
+```{r}
+#| label: packages
+#| message: false
+#| warning: false
+
+# Clean environment
+rm(list=ls())
+
+# Required packages
+pkgs <- c("dplyr", "forcats", "furrr", "ggplot2", "ggpubr", "ggspatial", "glue", "grid", "gridExtra", "gt", "here", "knitr", "magrittr", "purrr", "readr", "rmarkdown", "scales", "sf", "spatstat", "stars", "terra", "tidyr", "tidyterra")
+
+# Load packages on date of use (and install if necessary)
+require(groundhog)
+groundhog.library(pkgs, "2026-12-1")
+
+# Set directory
+here::i_am("script/Superimpositions-as-ritual-interventions.qmd")
+
+```
+
+# Import datasets
+
+The data used in this script comes from five files stored in /data:
+
+- `Super_Bohus_Freq` is a georeferenced point feature class that counts the number of superimpositions, the number of figures, and the number of figures involved in superimpositions across 1136 panels from Central and Northern Bohuslän (Western Sweden).
+- `Super_Bohus_Comb` indicates which figure types are involved in each superimposition.
+- `Fig_Count` provides frequencies for each motif type depicted on panels that show superimpositions.
+- `Figures_Kville157` is a georeferenced polygon feature class with one polygon per figure on Kville 157:1. It provides a unique ID, figure type, and phase for each of the 408 figures documented in the panel.
+- `Strat_Relations` provides the stratigraphic relationship (Over/Under) for the superimpositions documented on Kville 157:1.
+
+```{r}
+#| label: data
+#| message: false
+#| warning: false
+
+# Superimpositions and figures count
+Super_Bohus_Freq <- st_read(here("data/gpkg/SuperNBA.gpkg"), layer = "SuperBohuslan")
+
+# Superimposed motif combinations in Bohuslän
+Super_Bohus_Comb <- read_csv(here("data/csv/Super_Bohus_Comb.csv")) 
+
+# Motif type counts for panels with superimpositions
+Fig_Count <- read_csv(here("data/csv/Fig_Count.csv")) 
+
+# Kville 157:1 figures
+Figures_Kville157 <- st_read(here("data/gpkg/SuperNBA.gpkg"), layer = "Kville157Figures")
+## Simplify to remove digitization errors when importing vertices
+Figures_Kville157 <- st_simplify(Figures_Kville157, preserveTopology = TRUE, dTolerance = 0.001)
+
+# Stratigraphic relations in Kville 157:1
+Strat_Relations <- read_csv(here("data/csv/Strat_Relations.csv"))
+  
+# Panel boundaries on Kville 157:1, calculated as the convex hull of the figures on the panel
+Boundaries_Kville157 <- Figures_Kville157 %>% st_union() %>% st_convex_hull()
+
+```
+
+# Exploratory data analysis
+
+Exploratory data analysis of superimpositions in Central and Northern Bohuslän to show their frequency, the number of figures involved, the types of figures involved, and their stratigraphic relationships. Because the information was mainly extracted from tracings, we annotated the stratigraphic relationships according to the drawing conventions used by the documenters. We also annotated the number of figures involved to reduce bias from large figures that may overlap or be overlapped by several others.
+
+```{r}
+#| label: EDA histogram
+#| message: false
+#| warning: false
+#| fig-width: 11
+#| fig-height: 6
+
+# 1. Distribution of superimpositions per panel
+hist_super_freq <- Super_Bohus_Freq %>%
+    ggplot(aes(x = Superimpos)) + 
+      geom_histogram(fill = "powderblue", color = "grey20") + 
+      geom_rug() +
+      scale_y_continuous(breaks = seq(0, 1000, 100)) +
+      scale_x_continuous(breaks = seq(0, 120, 10)) +
+      theme_linedraw() +
+      theme(panel.grid = element_blank()) +
+      labs(x = "Superimpositions",
+           y = "Count")
+
+# 2. Distribution of % of figures involved in superimpositions per panel (with superimpositions)
+hist_involved_freq <- Super_Bohus_Freq %>%
+  filter(Superimpos > 0) %>% 
+  mutate(pct_involved = Involved / Figures) %>% 
+    ggplot(aes(x = pct_involved)) + 
+      geom_histogram(fill = "powderblue", color = "grey20") +  
+      geom_rug() +
+      scale_y_continuous(breaks = seq(0, 70, 10)) +
+      scale_x_continuous(breaks = seq(0, 1, 0.1),
+                         labels = label_percent()) +
+      theme_linedraw() +
+      theme(panel.grid = element_blank()) +
+      labs(x = "Figures involved in superimpositions",
+           y = "Count")
+
+# 3. Number of figures vs number of superimpositions per panel
+sp_figures_super <- Super_Bohus_Freq %>%
+    filter(Superimpos > 0) %>% 
+    ggplot(aes(x = Figures, y = Superimpos)) +
+        geom_point(alpha = 0.8, shape = 21, size = 1.5, stroke = 0.75) +
+        geom_smooth() +
+        scale_x_log10(lab = label_number()) +
+        scale_y_continuous(breaks = seq(0, 120, 20)) +
+        theme_linedraw() +
+        theme(panel.grid = element_blank()) +
+        labs(x = "Figures (log)",
+             y = "Superimpositions")
+
+# Grid
+ggarrange(ggarrange(hist_super_freq,
+                    hist_involved_freq,
+                    ncol = 1,
+                    align = "v",
+                    labels = c("A", "B")),
+          sp_figures_super,
+          ncol = 2, 
+          heights = c(1, 1.5), widths = c(1, 1.5),
+          labels = c("", "C"))
+
+# Save plot
+ggsave(path = here("img"), "Fig. 3.jpg", 
+       width = 11, height = 6)
+
+```
+
+```{r}
+#| label: EDA heatmap
+#| fig-width: 12
+#| fig-height: 7
+
+# 4. Heatmap superimpositions by type in Bohuslän 
+hm_comb_bohuslan <- Super_Bohus_Comb %>% 
+    count(Over_type, Under_type) %>% 
+    ggplot(aes(x = Under_type, y = Over_type, fill = n)) +
+        geom_tile(color = "white", lwd = 1.5, linetype = 1) +
+        scale_fill_gradient2(low = "lightpink", high = "red", transform = "sqrt") +
+        geom_text(aes(label = n), color = "black", size = 3.5) +
+        coord_fixed() +
+        theme_linedraw() +
+        theme(legend.position = "none",
+              panel.grid = element_line(color = "lightgrey")) +
+        labs(x = "Under", y = "Over") +
+        scale_x_discrete(guide = guide_axis(angle = 45))
+
+# 5. Histogram motif types
+bp_types <- Fig_Count |> 
+  dplyr::mutate(Type = case_when(Type == "Wheeled_tr" ~ "Wheeled transport",
+                                 Type == "Sun_Holder" ~ "Sun holder",
+                                 Type == "Paw_print" ~ "Paw print",
+                                 Type == "Indetermin" ~ "Indeterminate",
+                                 .default = as.character(Type))) |> 
+  ggplot(aes(x = fct_rev(fct_infreq(Type)))) + 
+  geom_bar(fill = "#df3b3b", color = "black") + 
+  geom_text(stat = "count",
+            aes(label = after_stat(count)),
+            hjust = -0.4,
+            size = 3.5) +
+  scale_y_continuous(breaks = seq(0, 20000, 5000),
+                     expand = expansion(mult = c(0.02, 0.25))) + 
+  coord_flip() + 
+  theme_linedraw() +
+  theme(panel.grid = element_blank()) + 
+  labs(x = NULL, y = "Count")
+
+# Grid
+ggarrange(hm_comb_bohuslan, bp_types, 
+          widths = c(1.75, 1), 
+          align = "h", 
+          labels = "AUTO")
+
+# Save plot
+ggsave(here("img/Fig. 8.jpg"), width = 12, height = 7)
+
+
+# Heatmap superpositions by type on Kville 157:1
+# (to show that Kville 157:1 fits the regional pattern)
+super_type_kville157 <- Super_Bohus_Comb %>%
+    filter(RAAnr == "Kville 157:1") %>% 
+    count(Over_type, Under_type) %>% 
+    ggplot(aes(x = Under_type, y = Over_type, fill = n)) +
+        geom_tile(color = "white", lwd = 1.5, linetype = 1) +
+        scale_fill_gradient2(low = "lightpink", high = "red", transform = "sqrt") +
+        geom_text(aes(label = n), color = "black", size = 4) +
+        coord_fixed() +
+        theme_light() +
+        theme(legend.position = "none",
+              plot.title = element_text(size = 14, hjust = 0.5),
+              panel.grid = element_line(color = "grey")) +
+        labs(x = "Under",
+             y = "Over",
+             title = "Kville 157:1") +
+        scale_x_discrete(guide = guide_axis(angle = 45))
+```
+
+# Kernel intensity estimation
+
+To assess how figures were distributed across the rock surface and how that distribution changed over time, we used Kernel Smoothed Intensity (KSE) with the R package `spatstat` (Baddeley et al., 2016). The kernel bandwidth was set to 0.5 to balance local spatial resolution and global variance stability, and edge effects were corrected following Jones (1993) and Diggle (2010, equation 18.9).
+
+Because KSE is a *point* pattern analysis, the polygons had to be converted to points. This introduces a trade-off, as figures vary considerably in size. Thus, representing each figure with a single point underestimates the space occupied by large figures (specially the large boat in the middle of the panel). Nevertheless, this approach ensures that each figure contributes equally to the analysis and, most importantly, preserves the figure as the unit of observation in the Monte Carlo relative-risk analysis (see below).
+
+The second challenge was to visualize density over time. Some phases depict many more figures than others, so density may be biased simply by higher carving activity. Therefore, we calculated the Estimate of Spatially-Varying Relative Risk of figures with known chronology (Baddeley et al., 2016). The amount of smoothing and the edge effect were computed using the same parameters as the Kernel Smoothed Intensity.
+
+To assess whether areas of elevated phase probability exceeded chance expectations, we performed 999 Monte Carlo simulations using Tolerance Contours for Relative Risk (Baddeley et al., 2016). Because our hypothesis concerned areas where figures from a given chronological phase occurred at a higher density than expected, we used a one-sided test. Monte Carlo p-values are shown as contour lines at $p<0.05$, highlighting areas where the observed relative risk was significantly higher than expected under the null model.
+
+```{r}
+#| label: KDI
+#| message: false
+#| warning: false
+#| fig-width: 10.5
+#| fig-height: 5
+
+# Set seed
+set.seed(123)
+
+# 1. Clean phases 
+figs_clean <- Figures_Kville157 %>% 
+    select(Phase) %>%
+    mutate(Phase = case_when(!Phase %in% 1:4 ~ "Indeterminate",
+                             .default = as.character(Phase)),
+           Phase = as.factor(Phase))
+
+# 2.Convert polygons to centroids
+points_sf <- st_centroid(figs_clean)
+
+# 3. Convert sf to ppp
+figs_ppp <- as.ppp(points_sf, W = as.owin(Boundaries_Kville157))
+
+# 4. Kernel Smoothed Intensity to sample points later in the simulation
+## Calculate KSI
+ksi <- density.ppp(figs_ppp, sigma = 0.5, edge = TRUE, diggle = TRUE)
+  
+## Clean KSI of negative values
+ksi_clean <- eval.im(pmax(ksi, 0))
+
+# 5. Monte Carlo multitype point-pattern analysis
+## Calculate "Tolerance Contours for Relative Risk" 
+rrmc <- tolcon(figs_ppp, sigma = 0.5, edge = TRUE, diggle = TRUE, nsim = 999, alternative = "greater", verbose = FALSE)
+
+## Convert each 'im' in rrmc to a SpatRaster for plotting
+raster_list <- map(rrmc, ~ {
+    st_as_stars(.x)  %>%
+    rast()           
+})
+
+## Combine them into a single multi-layer object
+rrmc_stack <- rast(raster_list)
+
+# Monte Carlo p-value rasters
+pval_rasters <- map(rrmc, ~ {
+  pval <- attr(.x, "pvalues")
+  
+  st_as_stars(pval) %>%
+    rast()
+})
+
+pval_stack <- rast(pval_rasters)
+
+# 6. Plot 
+ggplot() +
+  ## KSI layers
+  geom_spatraster(data = subset(rrmc_stack, 1:4)) +
+  ## Figure polygons
+  geom_sf(data = Figures_Kville157, fill = "grey40", alpha = 0.75, color = "black", linewidth = 0.3) +
+  ## p-value contours
+  geom_spatraster_contour_text(data = subset(pval_stack, 1:4),
+                               breaks = 0.05,
+                               colour = "black",
+                               family = "serif",
+                               linewidth = 0.2) +
+  ## Colors
+  scale_fill_gradientn(colors = c("white", "orange", "red"),
+    na.value = "transparent",
+    name = "") +
+  ## Set Coordinate System to SWEREF 99 TM (EPSG:3006)
+  coord_sf(crs = 3006, datum = 3006) +
+  ## Scale and north arrow
+  annotation_north_arrow(which_north = TRUE,
+                          width = unit(0.75, "cm"),
+                          height = unit(0.75, "cm"),
+                          pad_x = unit(0.02, "npc"),
+                          pad_y = unit(0.02, "npc"),
+                          style = north_arrow_minimal(),
+                          location = "bl") +
+  annotation_scale(height = unit(0.015, "npc"),
+                   width_hint = 0.2,
+                   pad_x = unit(0.07, "npc"),
+                   pad_y = unit(0.07, "npc"),
+                   text_cex = .8,
+                   location = "br") +
+  ## Facet
+  facet_wrap(vars(lyr),
+             labeller = as_labeller(c("1" = "Phase 1 (1700-1400 BC)",
+                                      "2" = "Phase 2 (1400-1100 BC)",
+                                      "3" = "Phase 3 (1100-900 BC)",
+                                      "4" = "Phase 4 (900-600 BC)"))) +
+  ## Theme
+  theme_linedraw() +
+  theme(panel.grid = element_blank(),
+        strip.background = element_rect(fill = "lightgrey"),
+        strip.text = element_text(color = "black"))
+
+# Save plot
+ggsave(here("img/Fig. 5.jpg"), width = 10.5, height = 5)
+
+```
+
+# Monte Carlo simulation
+
+To test whether superimpositions in the panel were intentional, we designed a spatial Monte Carlo permutation test. The method assesses the statistical significance of an observed association by comparing it with randomly shuffled versions of the data. As in envelope simulations in point pattern analysis (cf. Baddeley et al., 2014), we compared the spatial distribution of *polygons* to a null model of random placement within the panel.
+
+The Monte Carlo algorithm was implemented in R using the sf (Pebesma, 2018) and spatstat (Baddeley et al., 2016) packages as follows:
+
+1.  Define a spatial sampling window
+
+2.  Sample n random points within the window, where n equals the number of figures on the panel
+
+3.  Randomly relocate polygons to the sampled locations
+
+4.  Count overlapping polygons
+
+5.  For each superimposition, determine the stratigraphic relationship, the percentage of overlap and the motif combination
+
+6.  Repeat 999 times
+
+Because the physical boundaries of the panel during the Bronze Age are unknown, we defined the sampling window as the convex hull of all figures on the panel.
+
+Within this window, the algorithm samples points equivalent to observed figures (n = 408). The sampling follows an inhomogeneous binomial point process, in which the number of figures remains fixed while their locations are independently sampled according to a probability density proportional to the observed kernel-smoothed intensity. This approach respects the density pattern of the figures (which tends to cluster) and reduces the likelihood that figures are placed in areas our geological analyses indicate may have been more difficult to carve (see section 2.3 and Liebl et al., 2026). Therefore the test asks: given the observed spatial distribution of figures on the panael, are the superimpositions recorded expeceted by chance?
+
+After sampling the points, the algorithm randomly relocates the polygons using their centroids while keeping their orientation fixed. This is because field observations show that figures tend to follow the orientation of the rock surface (Moyano Di Carlo, 2027, pp. 70–71), which on Kville 157:1 is fairly homogeneous.
+
+
+## Simulation setting
+
+```{r}
+#| label: Simulation function
+# Random placement function
+placement_sim <- function(sim_id, figures, panel){
+  
+  ## 1. Sample random points in the panel
+  ### Sample points from KSI
+  new_pts_ppp <- rpoint(nrow(figures), f = ksi_clean)
+
+  ### Convert back to sf
+  new_coords <- st_as_sf(as.data.frame(new_pts_ppp), 
+                         coords = c("x", "y"), 
+                         crs = st_crs(Figures_Kville157))
+
+  
+  ## 2. Change position of figures
+  ### Calculate original coordinates
+  obs_coords <- st_centroid(figures)
+  
+  ### Calculate shift between new and original coordinates
+  shifts <- st_coordinates(new_coords) - st_coordinates(obs_coords)
+  
+  ### Apply shift
+  shuffled_sf <- figures %>%
+    #### Map over the geometry and the shift values row-by-row
+    mutate(new_geom = st_as_sfc(map2(geom, map2(shifts[,1], shifts[,2], c), `+`))) %>%
+    rename(original_geom = geom) %>% 
+    st_set_geometry("new_geom") %>%
+    st_set_crs(st_crs(figures))
+
+ 
+  ## 3. Count superimpositions
+  ### Calculate superimpositions
+  intersections <- st_intersects(shuffled_sf, remove_self = TRUE)
+
+  superimpositions_df <- tibble(idx_A = rep(seq_along(intersections), lengths(intersections)),
+                                idx_B = unlist(intersections)) %>%
+    # Remove duplicate intersections
+    filter(idx_A > idx_B) %>%
+    # Add motif type information
+    mutate(id_A = shuffled_sf$DIGARVID[idx_A],
+           id_B = shuffled_sf$DIGARVID[idx_B],
+           type_A = as.character(shuffled_sf$Type[idx_A]),
+           type_B = as.character(shuffled_sf$Type[idx_B]),
+    # Standarized combinations to the same order
+    motif_1 = pmin(type_A, type_B),
+    motif_2 = pmax(type_A, type_B))
+  
+  ## 4. Calculate maximum proportional overlap
+  superimpositions_df <- superimpositions_df %>%
+    rowwise() %>%
+    mutate(
+      # Extract geometries
+      geom_A = list(st_geometry(shuffled_sf)[[idx_A]]),
+      geom_B = list(st_geometry(shuffled_sf)[[idx_B]]),
+  
+      # Calculate intersection area
+      geom_inter = list(st_intersection(geom_A, geom_B)),
+      inter_area = as.numeric(st_area(geom_inter)),
+  
+      # Calculate areas of both figures
+      area_A = as.numeric(st_area(geom_A)),
+      area_B = as.numeric(st_area(geom_B)),
+  
+      # Maximum proportional overlap
+      pct_overlap_max = inter_area / min(area_A, area_B)
+    ) %>%
+    ungroup() %>%
+    # Keep only positive-area overlaps
+    filter(inter_area > 0) %>%
+    select(id_A, id_B, motif_1, motif_2, pct_overlap_max)
+
+  
+}
+```
+
+## Simulation test
+
+This section tests and displays four random placements of the figures to demonstrate that the algorithm performs as expected.
+
+```{r}
+#| label: Simulation test
+#| message: false
+#| warning: false
+
+sim_plots <- vector("list", 6)
+
+for (i in 1:4) {
+  # 1. Sample random points in the panel
+  ## Sample points from KSI
+  new_pts_ppp <- rpoint(nrow(Figures_Kville157), f = ksi_clean)
+  
+  ## Convert back to sf
+  new_coords <- st_as_sf(as.data.frame(new_pts_ppp), 
+                         coords = c("x", "y"), 
+                         crs = st_crs(Figures_Kville157))
+  
+  
+  # 2. Change position of figures
+  ### Calculate original coordinates
+  obs_coords <- st_centroid(Figures_Kville157)
+  
+  ### Calculate shift between new and original coordinates
+  shifts <- st_coordinates(new_coords) - st_coordinates(obs_coords)
+  
+  ### Apply shift
+  shuffled_sf <- Figures_Kville157 %>%
+    #### Map over the geometry and the shift values row-by-row
+    mutate(new_geom = st_as_sfc(map2(geom, map2(shifts[,1], shifts[,2], c), `+`))) %>%
+    rename(original_geom = geom) %>% 
+    st_set_geometry("new_geom") %>%
+    st_set_crs(st_crs(Figures_Kville157))
+  
+  # 3. Plot
+  sim_plots[[i]] <- ggplot() +
+    geom_spatvector(data = shuffled_sf, color = "grey20", fill = "grey20", alpha = 0.1) +
+    ggtitle(paste("Simulation", i)) +
+    theme_linedraw() +
+    theme(panel.grid = element_blank(),
+          axis.text = element_blank(),
+          axis.ticks = element_blank(),
+          axis.title = element_blank())
+}
+
+ggarrange(sim_plots[[1]], sim_plots[[2]], sim_plots[[3]], sim_plots[[4]])
+```
+
+## Simulation run
+
+The simulation is run 999 times on parallel cores.
+
+::: callout-tip
+Since the simulation can take some time, the process can be skipped by loading a .rds file with `superimpositions_mcsim <- readRDS(here("output/Kville157_mcsim.rds"))`
+:::
+
+```{r}
+#| label: Monte Carlo simulation
+# 1. Setup parallel processing
+plan(multisession) 
+
+# 2. Run the experiment 999 times
+mc_results <- future_map(1:999, function(i) {
+  suppressWarnings(
+      placement_sim(sim_id = i, 
+                    figures = Figures_Kville157, 
+                    panel = Boundaries_Kville157)
+    )
+}, .options = furrr_options(seed = 234))
+
+# 3. Combine data frames into one master table
+superimpositions_mcsim <- bind_rows(mc_results, .id = "sim_id")
+
+# 4. Save the results
+saveRDS(superimpositions_mcsim, here("output/Kville157_mcsim.rds"))
+```
+
+# Statistical comparison
+
+The results of the simulation are compared with the observed number of superimpositions, the overlap percentage, and the motif combination. To test whether the observed superimposition patterns differ significantly from random expectations, we calculated two-tailed empirical p-values as the proportion of permutation samples with a test statistic outside or equal to the observed test statistic. The null hypothesis was rejected when the empirical p-value was less than or equal to the nominal alpha level (α = 0.05). The effect size was estimated using standard Z-scores by calculating the deviation of the observed proportions from the simulation mean, expressed in standard deviations.
+
+## Number of superimpositions
+In this test we ask: given that superimpositions occur, is the total number of observed superimpositions lower or greater than expected by chance? To answer, we compute simulated counts and provide two-tailed empirical p-values as the proportion of permutation samples in which the test statistic deviated from the simulation mean by at least as much as the observed statistic.
+
+```{r}
+#| label: Comparison frequency
+#| message: false
+#| warning: false
+#| fig-height: 5
+#| fig-width: 8
+
+# 1. Count simulated superimpositions (even those with zero superimpositions)
+sup_counts_sim <- tibble(sim_id = as.character(seq_len(999))) %>%
+  left_join(superimpositions_mcsim %>% count(sim_id, name = "n"),
+            by = "sim_id") %>%
+  mutate(n = replace_na(n, 0L))
+
+# 2. Count observed superimpositions
+sup_count_kville157 <- Super_Bohus_Comb %>% 
+  filter(RAAnr == "Kville 157:1") %>% 
+  count() %>% 
+  pull()
+
+# 3. Statistical testing
+## Two-sided Monte Carlo p-value
+p_upper_count <- (sum(sup_counts_sim$n >= sup_count_kville157) + 1) / (nrow(sup_counts_sim) + 1)
+p_lower_count <- (sum(sup_counts_sim$n <= sup_count_kville157) + 1) / (nrow(sup_counts_sim) + 1) 
+p_two_sided_count <- min(1, 2 * min(p_upper_count, p_lower_count)) # To avoid > 1 p-value
+
+## Z score
+z_count <- (sup_count_kville157 - mean(sup_counts_sim$n)) / sd(sup_counts_sim$n)
+
+## Mean and 95% simulation interval
+summary_counts <- sup_counts_sim %>%
+  summarise(mean_n = mean(n),
+            q2.5   = quantile(n, 0.025),
+            q97.5  = quantile(n, 0.975))
+
+# 4. Plot
+sup_counts_sim %>% 
+  ggplot(aes(x = n)) +
+  geom_histogram(fill = "powderblue", color = "grey20") +
+  geom_vline(xintercept = sup_count_kville157,
+             linetype = 2, color = "red2") +
+  geom_segment(data = summary_counts,
+               aes(x = q2.5, xend = q97.5, y = -5, yend = -5),
+               linewidth = 1) +
+  geom_point(data = summary_counts, aes(x = mean_n, y = -5),
+             size = 2) +
+  annotate(geom = "text",
+           label = glue("Z = {round(z_count, 2)}, p = {format(round(p_two_sided_count, 4), scientific = FALSE)}"),
+           y = 125, x = sup_count_kville157 + 20) +
+  annotate(geom = "text",
+           label = "Observed superimpositions",
+           x = 78, y = 36, angle = 90) +
+  scale_x_continuous(breaks = seq(80, 320, 20)) +
+  scale_y_continuous(breaks = seq(0, 150, 20)) +
+  theme_linedraw() +
+  theme(panel.grid = element_blank()) +
+  labs(x = "Simulated superimpositions",
+       y = "Count")
+
+ggsave(here("img/Fig. 4.jpg"), width = 8, height = 5)
+```
+
+## Overlapping percentage
+
+This test ask: given that superimpositions occur, is the obseverd percetage of overlap smaller or larger than expected by chance? Unfortunately, the simulation does not allow to reconstruct the stratigraphic relationship of the figures, and the chronological information is to uncertain to define what figures is overlapped. Therefore, we approach the problem by calculating the intersection area of each pair of figures superimposed and expressing it as a proportion of the area of the smaller polygon. 
+
+The same calculation was applied to both observed and simulated superimpositions. Overlaps involving cupmarks were discarded because cupmarks are smaller on average and may be fully intersected by other figures even when they occupy only a small part of the other figure. Instead, they were inspected qualitatively. We then compared the empirical cumulative distribution functions (ECDFs) of these proportions to assess whether the magnitude of overlap differed from random expectations. The simulated distributions are summarized using their median ECDF and a pointwise 95% simulation envelope.
+
+The difference between the observed and simulated distributions is quantified by the maximum absolute vertical distance (D) between each ECDF and a common reference, calculated as the median of all ECDF (including the observed one). The Monte Carlo p-value is calculated as the proportion of simulations with a D statistic equal to or greater than the observed D, using a nominal level of α = 0.05.
+
+```{r}
+#| label: Comparison overlap
+#| fig-width: 7.5
+#| fig-height: 4.5
+
+# 1. Overlap calculation
+## Calculate areas of each polygon
+areas <- Figures_Kville157 %>%
+  mutate(area = as.numeric(st_area(.))) %>%
+  st_drop_geometry() %>%
+  select(DIGARVID, area)
+
+# Add polygons indexes to figures
+idx_A <- match(Strat_Relations$Over, Figures_Kville157$DIGARVID)
+
+idx_B <- match(Strat_Relations$Under, Figures_Kville157$DIGARVID)
+
+# Extract individual figures
+geom_A <- st_geometry(Figures_Kville157)[idx_A]
+geom_B <- st_geometry(Figures_Kville157)[idx_B]
+
+# Calculate pairwise intersection areas
+inter_area <- as.numeric(st_area(st_intersection(geom_A, geom_B, by_element = TRUE)))
+
+# Calculate observed overlap percentages
+overlaps_obs <- Strat_Relations %>%
+  # Calculate overlaps
+  mutate(area_A = as.numeric(st_area(geom_A)),
+         area_B = as.numeric(st_area(geom_B)),
+         inter_area = inter_area,
+         pct_overlapped_max = inter_area / pmin(area_A, area_B)) %>%
+  ## Filter out cupmarks
+  left_join(st_drop_geometry(select(Figures_Kville157, DIGARVID, Type)),
+            by = join_by(Over == DIGARVID)) %>%
+  left_join(st_drop_geometry(select(Figures_Kville157, DIGARVID, Type)),
+            by = join_by(Under == DIGARVID)) %>%
+  rename(Over_Type = Type.x, Under_type = Type.y) %>%
+  filter(!Over_Type == "Cupmark", !Under_type == "Cupmark") %>%
+  # Select variables of interest
+  select(Over, Under, area_A, area_B, inter_area, pct_overlapped_max)
+
+# 2. ECDF calculation
+## Define a standardized grid to compare observed and simulated overlap percentanges
+x_grid <- seq(0, 1, length.out = 500)
+
+## Calculate ECDF for observed data along this grid
+ecdf_obs <- ecdf(overlaps_obs$pct_overlapped_max)
+F_obs <- ecdf_obs(x_grid)
+
+## Split simulation data 
+overlaps_mcsim_list <- superimpositions_mcsim %>% 
+  filter(motif_1 != "Cupmark",
+         motif_2 != "Cupmark") %>%
+  select(sim_id, pct_overlap_max) %>% 
+  split(.$sim_id)
+
+## Generate the matrix of simulated curves across the same grid
+F_sim_list <- map(overlaps_mcsim_list, function(sim) {
+  f_sim <- ecdf(sim$pct_overlap_max)
+  f_sim(x_grid) 
+})
+
+## Convert list to matrix 
+F_sim <- do.call(cbind, F_sim_list)
+
+## Calculate median and Monte Carlo envelope across the grid 
+lower <- apply(F_sim, 1, quantile, probs = 0.025, na.rm = TRUE)
+upper <- apply(F_sim, 1, quantile, probs = 0.975, na.rm = TRUE)
+median_sim <- apply(F_sim, 1, median, na.rm = TRUE)
+
+## Create tibble for plotting
+ecdf_df <- tibble(x = x_grid,
+                  F_obs = F_obs,
+                  lower = lower,
+                  upper = upper,
+                  median_sim = median_sim)
+
+
+# 3. Statistical testing
+## Combine observed and simulated ECDFs
+F_all <- cbind(F_obs, F_sim)
+
+## Calculate median for reference
+F_reference <- apply(F_all, 1, median)
+
+## Calculate D for every ECDF 
+D_all <- apply(F_all, 2, function(f) {
+  max(abs(f - F_reference))
+})
+
+## Extract D values
+D_obs <- D_all[1]
+D_simulations <- D_all[-1]
+
+## Monte Carlo p-value
+p_mc_overlap <- mean(D_all >= D_obs)
+
+# 4. Plot
+ggplot(ecdf_df, aes(x = x)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), fill = "grey80") +
+  geom_line(aes(y = median_sim),
+            linetype = "dashed",
+            linewidth = 0.5,
+            color = "red3") +
+  geom_line(aes(y = F_obs), linewidth = 0.55) +
+  annotate(geom = "text",
+           label = glue("D = {round(D_obs, 2)}, p = {format(round(p_mc_overlap, 4), scientific = FALSE)}"),
+           x = 0.3, y = 0.25) +
+  labs(x = "Percentage of overlap",
+       y = "Cumulative proportion") +
+  scale_x_continuous(breaks = seq(0, 1, 0.1),
+                     labels = percent_format(accuracy = 1)) +
+  scale_y_continuous(breaks = seq(0, 1, 0.1),
+                     labels = percent_format(accuracy = 1)) +
+  theme_linedraw() +
+  theme(panel.grid = element_blank())
+
+ggsave(here("img/Fig. 6.jpg"), width = 7.5, height = 4.5)
+```
+
+## Motif type combinations
+
+This test asks two questions: 
+1. Given that superimpositions occur, does the distribution of motif combinations differ from what is expected under random placement?
+2. If the distribution of motif combinations deviates from random expectations, which specific motif combinations explain the deviation?
+
+As explained above, the simulation does not allow us to define stratigraphic relationships, so we analyzed motif combinations without regard to which figures lie on top or below.
+
+Given that observed superimpositions are lower than simulated ones, comparing raw counts of motif combinations against the simulations will always yield a significantly lower count. To account for differences in the total number of superimpositions between observed and simulated combinations, the frequency of each motif combination is expressed as a proportion of all simulated superimpositions. 
+
+We compute a global test statistic as the sum of squared differences between observed and expected motif-combination proportions. Statistical significance was assessed as the proportion of simulations producing a global statistic equal to or greater than the observed value. Additionally, we calculate two-sided Monte Carlo p-values for individual motif combinations by comparing their observed proportions with the corresponding simulated distributions. Because multiple motif combinations were tested simultaneously, we adjusted these p-values using the False Discovery Rate (FDR) method to control the expected proportion of false discoveries (Benjamini and Hochberg, 1995). Combinations involving "indeterminate" figures are included in the analysis but excluded from the final table because they are uninformative regarding motif combinations.
+
+```{r}
+#| label: Comparison motif combination
+
+# SPECIFIC COMBINATIONS
+# 1. Get all motif types depicted on the panel and compute all possible motif combinations
+all_types <- unique(Figures_Kville157$Type)
+
+# 2. Calculate simulation summary statistics
+sim_stats <- superimpositions_mcsim %>%
+  ## Count superimposition combinations per simulation
+  count(sim_id, motif_1, motif_2, name = "sim_n") %>%
+  ## Fill zeros so absent pairs are accounted for
+  complete(sim_id = as.character(1:999), 
+           motif_1 = all_types,  
+           motif_2 = all_types, 
+           fill = list(sim_n = 0)) %>% 
+  ## Calculate proportion and expected count of each combination
+  group_by(sim_id) %>% 
+  mutate(sim_prop = sim_n / sum(sim_n)) %>% 
+  ungroup() %>% 
+  ## Summarize combinations across simulations
+  group_by(motif_1, motif_2) %>%
+  summarise(sim_mean = mean(sim_prop),
+            sim_sd = sd(sim_prop),
+            sim_lower = quantile(sim_prop, probs = 0.025, na.rm = TRUE),
+            sim_upper = quantile(sim_prop, probs = 0.975, na.rm = TRUE),
+            dist = list(sim_prop),
+            .groups = "drop") 
+
+# 3. Compare simulated combinations to observations
+combinations_comp <- Super_Bohus_Comb %>%
+  ## Select superimpositions from Kville 157:1
+  filter(RAAnr == "Kville 157:1") %>%
+  mutate(motif_1 = pmin(Over_type, Under_type),
+         motif_2 = pmax(Over_type, Under_type)) %>%
+  # Count motif combinations
+  count(motif_1, motif_2, name = "obs_n") %>%
+  ## Fill zeros so absent pairs are accounted for
+  complete(motif_1 = all_types,  
+           motif_2 = all_types, 
+           fill = list(obs_n = 0)) %>% 
+  ## Keep only unordered combinations
+  filter(motif_1 <= motif_2) %>%
+  ## Calculate proportions
+  mutate(obs_prop = obs_n / sum(obs_n))  %>% 
+  ## Join counts from simulation
+  left_join(sim_stats, by = join_by(motif_1, motif_2)) %>%
+  ## Calculate Monte Carlo p-values and adjust to not exceed 1
+  rowwise() %>%
+  mutate(z = (obs_prop - sim_mean) / sim_sd,
+         ratio = obs_prop / sim_mean,
+         p = min(1,
+                 2 * min(
+           (sum(unlist(dist) >= obs_prop) + 1) / (length(unlist(dist)) + 1),
+           (sum(unlist(dist) <= obs_prop) + 1) / (length(unlist(dist)) + 1))
+         )) %>%
+  ungroup() %>%
+  ## Calculate Adjusted P-value (FDR) across all tested pairs
+  mutate(padj = p.adjust(p, method = "fdr")) %>% 
+  ## Remove simulation lists
+  select(!c(dist)) 
+
+# 4. Calculate global deviation
+## Observed difference from expected proportion
+T_obs <- combinations_comp %>%
+  summarise(T = sum((obs_prop - sim_mean)^2)) %>%
+  pull(T)
+
+## Simulated distance from expected proportion
+T_sim <- sim_stats %>%
+  select(motif_1, motif_2, sim_mean, dist) %>%
+  unnest_longer(dist, values_to = "sim_prop") %>%
+  group_by(motif_1, motif_2) %>%
+  mutate(sim_id = row_number()) %>%
+  ungroup() %>%
+  group_by(sim_id) %>%
+  summarise(T = sum((sim_prop - sim_mean)^2),
+            .groups = "drop")
+
+## Global Monte Carlo statistics
+global_comb_stats <- tibble(global_p = (sum(T_sim$T >= T_obs) + 1) / (nrow(T_sim) + 1),
+                            global_z = (T_obs - mean(T_sim$T)) / sd(T_sim$T))
+
+global_comb_stats
+
+# 5. Final table
+combinations_comp %>% 
+  ## Keep only observed combinations that do not involve indeterminates
+  filter(obs_n > 0,
+         !motif_1 == "Indeterminate",
+         !motif_2 == "Indeterminate") %>%
+  arrange(p) %>% 
+  mutate(Superimposition = paste(motif_1, "and", motif_2)) %>% 
+  select(Superimposition, obs_n, obs_prop, sim_mean, sim_sd, sim_lower, sim_upper, ratio, z, p, padj) %>% 
+  gt() %>% 
+  tab_header(title = "Table 1. Comparison of observed motif combinations with Monte Carlo simulations") %>%
+  opt_align_table_header(align = "left")  %>%
+  tab_spanner(id = "spanner_obs", 
+              label = "Observed statistics",
+              columns = c(obs_n, obs_prop)) %>% 
+  tab_spanner(id = "spanner_sim", 
+              label = "Simulated statistics",
+              columns = c(sim_mean, sim_sd, sim_lower, sim_upper)) %>% 
+  tab_footnote(footnote = "Ratio between observed proportion of motif combinations and simulated mean",
+               locations = cells_column_labels(columns = ratio)) %>% 
+  tab_footnote(footnote = "Significant p-values are marked in bold") %>%
+  fmt_number(columns = c(z, ratio),
+             decimals = 2) %>% 
+  fmt_number(columns = c(p, padj),
+             decimals = 4) %>% 
+  fmt_percent(columns = c(obs_prop, sim_mean, sim_sd, sim_lower, sim_upper), decimals = 2) %>%
+  opt_stylize(style = 1, color = "gray", add_row_striping = TRUE) %>% 
+  tab_style(style = cell_text(weight = 500),
+            locations = list(cells_column_labels(columns = everything()),
+                             cells_column_spanners(spanners = everything()))) %>% 
+  tab_style(style = cell_text(weight = 500),
+            locations = cells_body(columns = p,
+                                   rows = p <= 0.05)) %>% 
+  cols_label(obs_n = md("*n*"), 
+             obs_prop = "Proportion",
+             sim_mean = "Mean",
+             sim_sd = "St. Dev",
+             sim_lower = "2.5%",
+             sim_upper = "97.5%",
+             z = "Z",
+             ratio = "Ratio",
+             p = md("*p*"),
+             padj = md("Adjusted *p*")) 
+
+```
+
+# Sensitivity analysis
+Because the sampling strategy in the simulation is strongly influenced by the bandwidth selected in Kernel Smoothed Intensity, we conduct a sensitivity analysis across 5 kernel bandwidths: 0.2, 0.4, 0.6, 0.8, and 1. For each bandwidth, we calculate the total number of superimpositions simulated, the median of the maximum overlap percentage, and the percentage of superimpositions involving humans and ships (as mode of illustration).
+
+::: callout-tip
+Since the simulation can take some time, the process can be skipped by loading a .rds file with `sensitivity_mcsim <- readRDS(here("output/Kville157_sensitivity.rds"))`
+:::
+
+```{r}
+#| label: Sensitivity analysis
+#| message: false
+#| warning: false
+#| fig-width: 7
+#| fig-height: 4
+
+# 1. Add ksi to random placement function 
+placement_sensitivity <- function(sim_id, figures, panel, ksi){
+  
+  ## 1. Sample random points in the panel
+  ### Sample points from KSI
+  new_pts_ppp <- rpoint(nrow(figures), f = ksi)
+
+  ### Convert back to sf
+  new_coords <- st_as_sf(as.data.frame(new_pts_ppp), 
+                         coords = c("x", "y"), 
+                         crs = st_crs(Figures_Kville157))
+
+  
+  ## 2. Change position of figures
+  ### Calculate original coordinates
+  obs_coords <- st_centroid(figures)
+  
+  ### Calculate shift between new and original coordinates
+  shifts <- st_coordinates(new_coords) - st_coordinates(obs_coords)
+  
+  ### Apply shift
+  shuffled_sf <- figures %>%
+    #### Map over the geometry and the shift values row-by-row
+    mutate(new_geom = st_as_sfc(map2(geom, map2(shifts[,1], shifts[,2], c), `+`))) %>%
+    rename(original_geom = geom) %>% 
+    st_set_geometry("new_geom") %>%
+    st_set_crs(st_crs(figures))
+
+ 
+  ## 3. Count superimpositions
+  ### Calculate superimpositions
+  intersections <- st_intersects(shuffled_sf, remove_self = TRUE)
+
+  superimpositions_df <- tibble(idx_A = rep(seq_along(intersections), lengths(intersections)),
+                                idx_B = unlist(intersections)) %>%
+    # Remove duplicate intersections
+    filter(idx_A > idx_B) %>%
+    # Add motif type information
+    mutate(id_A = shuffled_sf$DIGARVID[idx_A],
+           id_B = shuffled_sf$DIGARVID[idx_B],
+           type_A = as.character(shuffled_sf$Type[idx_A]),
+           type_B = as.character(shuffled_sf$Type[idx_B]),
+    # Standarized combinations to the same order
+    motif_1 = pmin(type_A, type_B),
+    motif_2 = pmax(type_A, type_B))
+  
+  ## 4. Calculate maximum proportional overlap
+  superimpositions_df <- superimpositions_df %>%
+    rowwise() %>%
+    mutate(
+      # Extract geometries
+      geom_A = list(st_geometry(shuffled_sf)[[idx_A]]),
+      geom_B = list(st_geometry(shuffled_sf)[[idx_B]]),
+  
+      # Calculate intersection area
+      geom_inter = list(st_intersection(geom_A, geom_B)),
+      inter_area = as.numeric(st_area(geom_inter)),
+  
+      # Calculate areas of both figures
+      area_A = as.numeric(st_area(geom_A)),
+      area_B = as.numeric(st_area(geom_B)),
+  
+      # Maximum proportional overlap
+      pct_overlap_max = inter_area / min(area_A, area_B)
+    ) %>%
+    ungroup() %>%
+    # Keep only positive-area overlaps
+    filter(inter_area > 0) %>%
+    select(id_A, id_B, motif_1, motif_2, pct_overlap_max)
+}
+
+
+# 2. Bandwidths to be simulated
+bandwidths <- c(0.2, 0.4, 0.6, 0.8, 1)
+
+# 3. Number of simulations
+nsim <- 999
+
+# 4. Calculate KSI for each bandwidth
+ksi_list <- map(bandwidths, function(bw) {
+  ksi <- density.ppp(figs_ppp,
+                     sigma = bw,
+                     edge = TRUE, diggle = TRUE)
+
+  eval.im(pmax(ksi, 0))
+})
+
+names(ksi_list) <- as.character(bandwidths)
+
+# 5. Run simulations
+plan(multisession)
+
+sensitivity_results <- map2(
+  bandwidths,
+  ksi_list,
+  function(bw, ksi) {
+
+    mc <- future_map(seq_len(nsim), function(i) {
+        suppressWarnings(
+          placement_sensitivity(sim_id = i,
+                                figures = Figures_Kville157,
+                                panel = Boundaries_Kville157,
+                                ksi = ksi)
+        )
+      },
+      .options = furrr_options(seed = 345)
+    )
+
+    bind_rows(mc, .id = "sim_id") %>%
+      mutate(bandwidth = bw)
+  }
+)
+
+
+# 6. Combine results
+sensitivity_mcsim <- bind_rows(sensitivity_results)
+
+# 7. Save results
+saveRDS(sensitivity_mcsim,  here("output/Kville157_sensitivity.rds"))
+
+# Recover sequential processing
+plan(sequential)
+
+
+# SUPERIMPOSITION COUNT SENSITIVITY
+# Count superimpositions per simulation and bandwidth
+sensitivity_counts <- expand_grid(bandwidth = bandwidths,
+                                  sim_id = as.character(seq_len(nsim))) %>%
+  left_join(sensitivity_mcsim %>% count(bandwidth, sim_id, name = "n"),
+            by = c("bandwidth", "sim_id")) %>%
+  mutate(n = replace_na(n, 0L))
+
+# Summary statistics for superimpositions counts
+sensitivity_counts_summary <- sensitivity_counts %>%
+  group_by(bandwidth) %>%
+  summarise(mean_n = mean(n),
+            median_n = median(n),
+            lower = quantile(n, 0.025),
+            upper = quantile(n, 0.975),
+            .groups = "drop")
+
+# Plot 
+ggplot(sensitivity_counts_summary,
+       aes(x = bandwidth, y = mean_n)) +
+  geom_line() +
+  geom_point(size = 2) +
+  geom_errorbar(aes(ymin = lower, ymax = upper),
+                width = 0.03) +
+  geom_hline(yintercept = sup_count_kville157,
+             color = "red",
+             linetype = "dashed") +
+  annotate("text",
+           label = "Observed superimpositions",
+           x = 0.3, y = 88, size = 4,
+           color = "red") +
+  scale_x_continuous(breaks = bandwidths) +
+  scale_y_continuous(breaks = seq(100, 275, 25)) +
+  labs(x = "Kernel bandwidth",
+       y = "Number of superimpositions") +
+  theme_linedraw() +
+  theme(panel.grid = element_blank())
+
+# OVERLAP SENSITIVITY
+# Calculate ECDF for each simulation
+sensitivity_ecdf <- sensitivity_mcsim %>%
+  filter(motif_1 != "Cupmark",
+         motif_2 != "Cupmark") %>%
+  group_by(bandwidth, sim_id) %>%
+  summarise(F = list(ecdf(pct_overlap_max)(x_grid)),
+            .groups = "drop") %>%
+  unnest_longer(F, values_to = "ecdf_value") %>%
+  group_by(bandwidth) %>%
+  mutate(x = rep(x_grid, times = n() / length(x_grid))) %>%
+  ungroup()
+
+# Median ECDF and simulation envelope
+sensitivity_ecdf_summary <- sensitivity_ecdf %>%
+  group_by(bandwidth, x) %>%
+  summarise(median_ecdf = median(ecdf_value),
+            lower = quantile(ecdf_value, 0.025),
+            upper = quantile(ecdf_value, 0.975),
+            .groups = "drop")
+# Plot 
+ggplot(sensitivity_ecdf_summary,
+       aes(x = x, y = median_ecdf, color = factor(bandwidth))) +
+  geom_line(linewidth = 0.8) +
+  geom_line(data = tibble(x = x_grid, F_obs = F_obs),
+            aes(x = x, y = F_obs),
+            inherit.aes = FALSE,
+            color = "black",
+            linewidth = 0.8,
+            linetype = "dashed" ) +
+  annotate("text",
+           x = 0.1, y = 0.9,
+           label = "Observed ECDF") +
+  scale_x_continuous(labels = percent_format()) +
+  scale_y_continuous(labels = percent_format()) +
+  labs(x = "Maximum percentage of overlap",
+       y = "Cumulative proportion",
+       color = "Bandwidth") +
+  theme_linedraw() +
+  theme(panel.grid = element_blank())
+
+
+# MOTIF COMBINATION SENSITIVITY
+# Calculate proportions for each simulation
+sensitivity_human_ship <- sensitivity_mcsim %>%
+  group_by(bandwidth, sim_id) %>%
+  summarise(total = n(),
+            human_ship = sum(motif_1 == "Human" & motif_2 == "Ship"),
+            proportion = human_ship / total,
+            .groups = "drop")
+
+# Summary by bandwidth
+sensitivity_human_ship_summary <- sensitivity_human_ship %>%
+  group_by(bandwidth) %>%
+  summarise(mean_prop = mean(proportion),
+            median_prop = median(proportion),
+            lower = quantile(proportion, 0.025),
+            upper = quantile(proportion, 0.975),
+            .groups = "drop")
+
+# Plot
+ggplot(sensitivity_human_ship_summary,
+       aes(x = bandwidth, y = mean_prop)) +
+  geom_line() +
+  geom_point(size = 2) +
+  geom_errorbar(aes(ymin = lower, ymax = upper),
+                width = 0.03) +
+  geom_hline(yintercept = combinations_comp[[38, 4]],
+             linetype = "dashed", color = "red") +
+  annotate("text",
+           label = "Observed proportion",
+           x = 0.25, y = 0.215,
+           color = "red") +
+  scale_x_continuous(breaks = bandwidths) +
+  scale_y_continuous(breaks = seq(0.05, 0.25, 0.025),
+                     labels = percent_format()) +
+  labs(x = "Kernel bandwidth",
+       y = "Proportion of Human–Ship superimpositions") +
+  theme_linedraw() +
+  theme(panel.grid = element_blank())
+```
+
+# References
+
+Baddeley, A., Diggle, P.J., Hardegen, A., Lawrence, T., Milne, R.K., Nair, G., 2014. On tests of spatial pattern based on simulation envelopes. Ecological Monographs 84, 477–489. <https://doi.org/10.1890/13-2042.1>
+
+Baddeley, A., Rubak, E., Turner, R., 2016. Spatial point patterns: methodology and applications with R, Chapman & Hall/CRC interdisciplinary statistics series. CRC Press, Boca Raton London New York. <https://doi.org/10.1201/b19708>
+
+Benjamini, Y., Hochberg, Y., 1995. Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing. Journal of the Royal Statistical Society. Series B (Methodological) 57, 289–300.
+
+Diggle, P., 2010. Nonparametric Methods, in: Gelfand, A.E., Diggle, P., Guttorp, P., Fuentes, M. (Eds.), Handbook of Spatial Statistics. CRC Press, Boca Raton, FL, pp. 299–316.
+
+Jones, M.C., 1993. Simple boundary correction for kernel density estimation. Stat Comput 3, 135–146. <https://doi.org/10.1007/BF00147776>
+
+Liebl, C., Peternell, M., Horn, C., Ling, J., Moyano Di Carlo, J., Green, A., Potter, R., 2026. Rock carving depth reflects carvers’ geological insight. PLOS ONE 21, e0358075. <https://doi.org/10.1371/journal.pone.0358075>
+
+Moyano Di Carlo, J., 2027. Masters of Water and Stone. Exploring the Role of Rock Art Carvers in Nordic Bronze Age Societies, Swedish Rock Art Research Series. Oxbow Books, Oxford ; Philadelphia.
+
+Pebesma, E., 2018. Simple Features for R: Standardized Support for Spatial Vector Data. The R Journal 10, 439–446. <https://doi.org/10.32614/RJ-2018-009>
